@@ -8,7 +8,8 @@ BMP280Monitor::BMP280Monitor(HTTPServerManager& serverManager, Logger* logger)
 void BMP280Monitor::begin(){
   unsigned status;  
   //status = bmp.begin(BMP280_ADDRESS_ALT, BMP280_CHIPID);
-  status = _BMP280.begin(0x76);
+  //status = _BMP280.begin(0x76);
+  status = _BMP280.begin();
   if (!status) {
     if (_logger != nullptr) {
       _logger->log("Could not find a valid BMP280 sensor, check wiring or try a different address!\n");
@@ -23,15 +24,45 @@ void BMP280Monitor::begin(){
                   Adafruit_BMP280::STANDBY_MS_500); /* Standby time. */
   
   Sensor::begin(); // call parent to register endpoints
+  this->_lastTime = -1000000;
 }
+
+const int NUM_READINGS = 5;
+const unsigned long READ_DELAY_MS = 20;
 
 bmp280Metrics BMP280Monitor::read() {
     bmp280Metrics toret;
     _logger->log("BMP280Monitor::read() \n");
-    toret.time = Logger::timeToString();
 
-    toret.temperature = _BMP280.readTemperature();
-    toret.pressure = _BMP280.readPressure();
+
+    float temperatureSum = 0;
+    float pressureSum = 0;
+    int validCount = 0;
+    
+    for (int i = 0; i < NUM_READINGS; i++) {
+      float temperature = _BMP280.readTemperature();
+      float pressure = _BMP280.readPressure();
+      // Validate readings
+      bool temperatureValid = !isnan(temperature) && temperature > -40 && temperature < 100;
+      bool pressureValid    = !isnan(pressure)  && pressure > 0;
+      if (temperatureValid && pressureValid) {
+        temperatureSum += temperature;
+        pressureSum    += pressure;
+        validCount++;
+      }
+      delay(READ_DELAY_MS);
+    }
+    
+    if(validCount>0){
+      toret.temperature = temperatureSum / validCount;
+      toret.pressure    = pressureSum / validCount;
+    }
+    else {
+      toret.temperature = _BMP280.readTemperature();
+      toret.pressure = _BMP280.readPressure();
+    }
+
+    toret.time = Logger::timeToString();
     return toret;
 }
 

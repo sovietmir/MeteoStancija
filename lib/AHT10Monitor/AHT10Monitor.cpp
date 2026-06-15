@@ -8,18 +8,48 @@ AHT10Monitor::AHT10Monitor(HTTPServerManager& serverManager, Logger* logger)
 void AHT10Monitor::begin() {
     _AHT10.begin(SDA_PIN, SCL_PIN);
     Sensor::begin(); // call parent to register endpoints
+    this->_lastTime = -1000000;
 }
+
+const int NUM_READINGS = 5;
+const unsigned long READ_DELAY_MS = 20;
 
 aht10Metrics AHT10Monitor::read(){
     _logger->log("AHT10Monitor::read() \n");
     aht10Metrics toret;
+
+
+    float temperatureSum = 0;
+    float humiditySum = 0;
+    int validCount = 0;
+    
+    for (int i = 0; i < NUM_READINGS; i++) {
+      float temperature = _AHT10.readTemperature();
+      float humidity = _AHT10.readHumidity();
+      // Validate readings
+      bool temperatureValid = !isnan(temperature) && temperature!=AHT10_ERROR && temperature > -40 && temperature < 100;
+      bool humidityValid    = !isnan(humidity)  && humidity!=AHT10_ERROR      && humidity >= 0     && humidity <= 100;
+      if (temperatureValid && humidityValid) {
+        temperatureSum += temperature;
+        humiditySum    += humidity;
+        validCount++;
+      }
+      delay(READ_DELAY_MS);
+    }
+
+    if(validCount>0){
+      toret.temperature = temperatureSum / validCount;
+      toret.humidity    = humiditySum / validCount;
+    }
+    else {
+      toret.temperature = _AHT10.readTemperature();
+      toret.humidity = _AHT10.readHumidity();
+      if(toret.temperature==AHT10_ERROR) toret.temperature = NAN;
+      if(toret.humidity==AHT10_ERROR)    toret.humidity = NAN;
+    }
+    
     toret.time = Logger::timeToString();
-
-    toret.temperature = _AHT10.readTemperature();
-    toret.humidity = _AHT10.readHumidity();
-
-    if(toret.temperature==AHT10_ERROR) toret.temperature = NAN;
-    if(toret.humidity==AHT10_ERROR)    toret.humidity = NAN;
+    
     return toret;
 }
 
