@@ -52,6 +52,7 @@ public:
      */
     bool makeHTTPGETRequest(T& metrics);
 
+    bool checkFlag(); 
 
 private:
     String _URL = "";  ///< URL to send metrics to.
@@ -77,6 +78,7 @@ void Informer<T>::begin(String URL, String deviceName, int periodicity) {
     _URL = URL;
     _deviceName = deviceName;
     this->_periodicity = periodicity;
+    this->_lastTime = -1000000;
     //this->setPeriodicity(periodicity);
     if (this->_logger != nullptr) {
        this->_logger->log("Informer.begin() URL: "+_URL+"\n");
@@ -132,7 +134,7 @@ bool Informer<T>::makeHTTPGETRequest(T& metrics) {
     String data = this->serializeMetrics(metrics);    // Serialize structure to JSON
     String encodedData =this->urlencode(data); // URL encode the JSON string
 
-    String URL = _URL + "?action=observation&data="+encodedData+"&ip="+WiFi.localIP().toString();
+    String URL = _URL + "/observation/set?action=observation&data="+encodedData+"&ip="+WiFi.localIP().toString();
 
     //if (_logger != nullptr) _logger->logf("Request URL: %s\n", URL.c_str());
     http.begin(client, URL); // Initialize HTTP client
@@ -144,6 +146,41 @@ bool Informer<T>::makeHTTPGETRequest(T& metrics) {
             this->_logger->logf("HTTP GET request response code: %d\n", httpCode);
             this->_logger->log("Response: ");
             this->_logger->log(payload+"\n");
+        }
+    } else {
+        if (this->_logger != nullptr) this->_logger->logf("GET request failed, error: %s\n", http.errorToString(httpCode).c_str());
+        toret = false;
+    }
+
+    http.end(); // Free resources
+    return toret;
+}
+
+
+template <typename T>
+bool Informer<T>::checkFlag() {
+    bool toret = false;
+    if (_URL=="") {
+        return toret;
+    }    
+    WiFiClient client;
+    HTTPClient http;
+
+    String URL = _URL + "/flag/get?flag=mark";
+
+    //if (_logger != nullptr) _logger->logf("Request URL: %s\n", URL.c_str());
+    http.begin(client, URL); // Initialize HTTP client
+    int httpCode = http.GET(); // Send HTTP GET request
+
+    if (httpCode > 0) { // Check the returning code
+        String payload = http.getString(); // Get response payload
+        if (this->_logger != nullptr){
+            this->_logger->logf("HTTP GET request response code: %d\n", httpCode);
+            this->_logger->log("Response: ");
+            this->_logger->log(payload+"\n");
+        }
+        if(payload=="true") {
+          toret=true;
         }
     } else {
         if (this->_logger != nullptr) this->_logger->logf("GET request failed, error: %s\n", http.errorToString(httpCode).c_str());
