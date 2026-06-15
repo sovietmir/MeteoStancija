@@ -78,6 +78,7 @@ BMP280Monitor        bmp280Monitor(httpServerManager, &logger);
 Informer<meteorMetrics> informer(httpServerManager, &logger);
 
 long startedTime = millis();
+bool goDeepSleep = true;
 
 void setup(void) {
  
@@ -103,7 +104,12 @@ void setup(void) {
   }); 
 
   logger.begin();        ///< Essential as `Serial.begin(115200);`
-  logger.log("Start\n"); 
+  logger.enableSystemLoggingToFS(true);
+  logger.logSizeThreshold(50*1024);
+  //logger.checkAndRotate();
+  logger.logSystem("Start"); 
+  
+
   
   if (!configManager.loadConfig()) {
     logger.log("Failed to load configuration.\n");
@@ -140,6 +146,16 @@ void setup(void) {
   aht10Monitor.begin(); aht10Monitor.setPeriodicity(periodicity);
   bmp280Monitor.begin();bmp280Monitor.setPeriodicity(periodicity);
 
+  String reason = ESP.getResetReason();
+  
+  logger.logf("Reset reason: %s\n", reason); //< reason can have values: External System, Software Watchdog, 
+  if ( reason == "Power On" || reason == "External System" ) {
+    goDeepSleep = false;
+  }
+  if(informer.checkFlag()){
+    goDeepSleep = false;
+  };
+
   startedTime = millis();
 }
  
@@ -162,31 +178,30 @@ void loop(void) {
   informer.loop(metrics);
 
   long currentTime = millis();
-  bool goDeepSleep = true;
-  String reason = ESP.getResetReason();
-  
-  //logger.log(String("Reset reason: ") + reason + String("\n")); External System, Software Watchdog, 
-  if ((reason == "Power On" || reason == "External System") && (currentTime - startedTime) < 5*60*1000) {
-    goDeepSleep = false;
+
+  if (!goDeepSleep && (currentTime - startedTime) > 5*60*1000) {
+    goDeepSleep = true;
   }
-  
-  if((currentTime - startedTime) < 30*1000) {
-    goDeepSleep = false;
-  }
+
+  //if((currentTime - startedTime) < 30*1000) {
+  //  goDeepSleep = false;
+  //}
 
 
   if(goDeepSleep){
-    logger.logf("Reset reason: %s\n", reason.c_str());
-    int wakeAfterSec = 50;
+    int wakeAfterSec = 60;
     if(metrics.battery) {
       if(metrics.battery>25000) { //24000 is some threshold
         //wakeAfterSec = 10;
       }
-      if(metrics.battery<24000) { //24000 is some threshold
-        //wakeAfterSec = 5 * 60;
+      if(metrics.battery<7500) { 
+        wakeAfterSec = 2 * 60;
       }
-      if(metrics.battery<22000){
-        //wakeAfterSec = 10 * 60;
+      if(metrics.battery<7000) { 
+        wakeAfterSec = 5 * 60;
+      }
+      if(metrics.battery<6500){
+        wakeAfterSec = 10 * 60;
       }
     }
     logger.logf("Going deep spleep for %d seconds\n", wakeAfterSec);
